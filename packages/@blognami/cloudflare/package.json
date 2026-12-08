@@ -1,7 +1,7 @@
 {
   "type": "module",
   "name": "@blognami/cloudflare",
-  "version": "0.55.0",
+  "version": "0.55.1",
   "license": "MIT",
   "exports": {
     ".": "./lib/index.js"
@@ -10,10 +10,10 @@
     "test:unit": "cd lib && node --test --test-concurrency=1"
   },
   "dependencies": {
-    "@blognami/blob-store": "^0.55.0",
-    "@blognami/bundler": "^0.55.0",
-    "@blognami/database": "^0.55.0",
-    "blognami": "^0.55.0",
+    "@blognami/blob-store": "^0.55.1",
+    "@blognami/bundler": "^0.55.1",
+    "@blognami/database": "^0.55.1",
+    "blognami": "^0.55.1",
     "cron-parser": "^4.3.0"
   },
   "devDependencies": {
