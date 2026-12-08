@@ -3,9 +3,9 @@ import { build } from 'esbuild';
 import { promisify } from 'util';
 import { isBuiltin } from 'module';
 import { fileURLToPath } from 'url';
-import { writeFile, readFile } from 'fs';
+import { writeFile, readFile, readdir } from 'fs';
 import { dirSync } from 'tmp';
-import { Bundle, Project } from 'blognami';
+import { Bundle, Project, CHUNKS_DIRECTORY } from 'blognami';
 
 const buildPromises = {};
 
@@ -30,8 +30,11 @@ export default {
     async buildBundle(modules, flags = []){
         const { name: tmpDir, removeCallback: deleteTmpDir } = dirSync({ unsafeCleanup: true });
         const inFile = `${tmpDir}/in.js`;
-        const outFile = `${tmpDir}/out.js`;
         const isServer = flags.includes('server');
+        // The client worker can import() lazily, so its build is split into an entry and chunks.
+        const isSplit = flags.includes('worker');
+        const outDir = `${tmpDir}/out`;
+        const outFile = isSplit ? `${outDir}/in.js` : `${tmpDir}/out.js`;
 
         // A server module that is an export statement is the bundle's own export, so it stands in the entry file as written.
         await promisify(writeFile)(inFile, modules.map((module, i) => isServer && module.trimStart().startsWith('export ') ? module : `import ${JSON.stringify(`${tmpDir}/module-${i}.js`)};`).join('\n'));
@@ -44,13 +47,15 @@ export default {
             entryPoints: [inFile],
             bundle: true,
             sourcemap: true,
-            outfile: outFile,
+            ...(isSplit ? { splitting: true, outdir: outDir, chunkNames: `${CHUNKS_DIRECTORY}/[name]-[hash]` } : { outfile: outFile }),
             plugins: [this.createPlugin(flags)],
             nodePaths: await Project.instance.nodePaths,
             minify: process.env.NODE_ENV == 'production',
             logLevel: 'silent',
             // The server service worker is an ES module, its Node built-ins left for the runtime to resolve.
-            ...(isServer ? { format: 'esm', platform: 'node' } : {})
+            ...(isServer ? { format: 'esm', platform: 'node' } : {}),
+            // The client worker is started as a module worker.
+            ...(flags.includes('worker') ? { format: 'esm' } : {})
         });
 
         errors.forEach(error => console.error(error));
@@ -60,6 +65,18 @@ export default {
             js: (await promisify(readFile)(outFile, 'utf8')).replace(/\/\/#.*(?=\n?$)/, ''),
             map: await promisify(readFile)(`${outFile}.map`, 'utf8'),
         };
+
+        if(isSplit){
+            const chunksDir = `${outDir}/${CHUNKS_DIRECTORY}`;
+            const fileNames = await promisify(readdir)(chunksDir).catch(() => []);
+            out.chunks = {};
+            for(const fileName of fileNames.filter(fileName => fileName.endsWith('.js'))){
+                out.chunks[fileName] = {
+                    js: await promisify(readFile)(`${chunksDir}/${fileName}`, 'utf8'),
+                    map: await promisify(readFile)(`${chunksDir}/${fileName}.map`, 'utf8'),
+                };
+            }
+        }
 
         await deleteTmpDir();
 

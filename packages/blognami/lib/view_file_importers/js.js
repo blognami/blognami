@@ -21,7 +21,7 @@ View.FileImporter.register('js', {
 
             const addToClient = View.for(relativeFilePathWithoutExtension)._addToClient;
             
-            if(addToClient) Bundle.addModule('clientServiceWorker', `
+            if(addToClient) Bundle.addModule('clientWorker', `
                 import { View } from ${JSON.stringify(fileURLToPath(`${import.meta.url}/../../index.js`))};
                 import { default as client } from ${JSON.stringify(filePath)};
                 View.register(${JSON.stringify(relativeFilePathWithoutExtension)}, {

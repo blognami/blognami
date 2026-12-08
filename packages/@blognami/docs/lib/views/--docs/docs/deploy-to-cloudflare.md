@@ -121,10 +121,15 @@ build/
 │           ├── window.js
 │           ├── window.js.map
 │           ├── styles.css
-│           └── service_worker.js.map
+│           ├── service_worker.js.map
+│           ├── client_worker.js
+│           ├── client_worker.js.map
+│           └── chunks/
 └── static-assets/               # Written by bundle-static-assets, which the command runs
 wrangler.toml                    # Only when the project has none
 ```
+
+`chunks/` holds whatever chunks the client worker's build emits, each with its source map; an app with no lazily importing view has none.
 
 `build/cloudflare-worker-assets/` holds a copy of `build/static-assets/` and each file-backed view of the project under its full view name, any file path feature flag segment kept.
 

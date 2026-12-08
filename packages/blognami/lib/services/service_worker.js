@@ -8,6 +8,11 @@ import { MissingResourceError } from '../missing_resource_error.js';
 // (not just navigations) without hitting the network per request.
 const APP_CHECK_TTL = 5000;
 
+// How long (ms) the client worker has to reply before the network's answer is used.
+const PORT_REQUEST_TIMEOUT = 10000;
+
+const VERSION_PATH = '/_blognami/_shell/version.json';
+
 const MARKUP_NODE_TYPE = 'application/vnd.blognami.markup-node+json';
 
 const TIFF_MIME_TYPE = 'image/tiff';
@@ -15,15 +20,16 @@ const TIFF_MIME_TYPE = 'image/tiff';
 const TIFF_REFUSAL = 'TIFF images are not supported - upload a PNG, JPEG, GIF, SVG, WebP or AVIF image';
 
 export default {
-    meta(){
-        this.addToClient();
-    },
-    
     create(){
         return this;
     },
 
+    // Client service worker only.
     start(){
+        this.ports = new Map();
+        this.pending = new Map();
+        this.lastId = 0;
+
         addEventListener("install", (event) => {
             event.waitUntil(skipWaiting());
         });
@@ -31,11 +37,22 @@ export default {
         addEventListener('activate', (event) => {
             event.waitUntil(clients.claim());
         });
-    
+
         addEventListener("fetch", (event) => {
             if(!this.shouldHandleFetch(event)) return;
             event.respondWith(this.handleFetch(event));
         });
+
+        // Each tab's window sends the port to its client worker; a second port for the same
+        // client id replaces the first.
+        addEventListener('message', (event) => {
+            const port = event.ports[0];
+            if(!port) return;
+            this.ports.set(event.source.id, port);
+            port.onmessage = ({ data }) => this.pending.get(data.id)?.(data);
+        });
+
+        this.version = fetch(VERSION_PATH).then(response => response.json()).then(data => data.version);
 
         this.version.then(version => {
             console.log(`Worker started. Running version ${JSON.stringify(version)}.`);
@@ -61,10 +78,10 @@ export default {
         }
 
         const now = Date.now();
-        if(!this._appCheck || now - this._appCheck.at >= APP_CHECK_TTL){
-            this._appCheck = {
+        if(!this.appCheck || now - this.appCheck.at >= APP_CHECK_TTL){
+            this.appCheck = {
                 at: now,
-                isApp: fetch('/_blognami/_shell/version.json', { cache: 'no-store' })
+                isApp: fetch(VERSION_PATH, { cache: 'no-store' })
                     .then(async response => {
                         if(!response.ok) return false;
                         const { minWorkerVersion } = await response.json().catch(() => ({}));
@@ -74,7 +91,7 @@ export default {
             };
         }
 
-        if(!(await this._appCheck.isApp)){
+        if(!(await this.appCheck.isApp)){
             await self.registration.unregister();
             return fetch(event.request);
         }
@@ -82,12 +99,32 @@ export default {
         const request1 = event.request.clone();
         const request2 = event.request.clone();
 
+        const port = this.ports.get(event.clientId);
+
+        // A hard navigation has an empty clientId, so there is no tab to ask.
+        if(!port && event.clientId) clients.get(event.clientId).then(client => client?.postMessage({ type: 'resendClientWorkerPort' }));
+
         try {
             const params = await this.extractParams(request1);
-            const [ status, headers, body ] = await this.callHandler.handleCall(params);
-            if(status >= 200 && status < 300){
-                const bodyText = Array.isArray(body) ? body.join('') : String(body);
-                return this.parseAndSerializeIfHtml(new Response(bodyText, { status, headers }), event.request);
+            // Resolves to the client worker's reply, or to nothing when it has not replied in
+            // time; a reply that arrives after that finds nothing pending and is ignored.
+            const reply = port && await new Promise(resolve => {
+                const id = ++this.lastId;
+                // A URL cannot be posted, so it goes as its string.
+                port.postMessage({ id, params: { ...params, _url: String(params._url) } });
+                const timer = setTimeout(() => {
+                    this.pending.delete(id);
+                    resolve();
+                }, PORT_REQUEST_TIMEOUT);
+                this.pending.set(id, reply => {
+                    clearTimeout(timer);
+                    this.pending.delete(id);
+                    resolve(reply);
+                });
+            });
+            if(reply && !reply.miss){
+                const { status, headers, body } = reply;
+                return this.parseAndSerializeIfHtml(new Response(body, { status, headers }), event.request);
             }
             return this.parseAndSerializeIfHtml(await fetch(request2), event.request);
         } catch (error) {

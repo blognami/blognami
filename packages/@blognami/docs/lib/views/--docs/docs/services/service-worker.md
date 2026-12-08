@@ -14,12 +14,11 @@ this.serviceWorker.start()
 this.serviceWorker.extractParams(request)
 this.serviceWorker.extractUrl(request)
 this.serviceWorker.extractHeaders(request)
-this.serviceWorker.version
 ```
 
 ## Description
 
-The `serviceWorker` service runs in the browser's service worker context, intercepting requests and handling them using the same call handler pipeline as the server. Falls back to network requests when server-side rendering isn't possible.
+The `serviceWorker` service runs in the client service worker, intercepting requests, extracting their params and posting them over a port to the `worker` service in the client worker, which runs them through `callHandler`, the same call handler pipeline as the server. With no port, a miss or no reply in 10 seconds it answers from the network.
 
 ## Examples
 
@@ -93,12 +92,12 @@ export default {
 The service worker automatically:
 1. Intercepts fetch requests
 2. Extracts parameters
-3. Attempts server-side rendering via `callHandler`
-4. Falls back to network on failure
+3. Posts them over a port to the `worker` service in the client worker, which renders via `callHandler`
+4. Answers from the network when the tab has no port, on a miss, or with no reply in 10 seconds
 
 ## Notes
 
 - Requires HTTPS in production
 - Automatically registered when supported
 - Included in the `clientServiceWorker` bundle, the one the browser runs as the client service worker, and in the `serviceWorker` bundle, the server service worker's
-- Uses `version` service for cache invalidation
+- Fetches `/_blognami/_shell/version.json` itself for its own version, used for cache invalidation

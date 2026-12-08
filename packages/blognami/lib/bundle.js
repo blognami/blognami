@@ -3,6 +3,9 @@ import { fileURLToPath } from 'url';
 import { Class } from './class.js';
 import { AbstractImportableRegistry } from 'haberdash';
 
+// The directory a split build's chunks are written to and served from, beside the bundle's entry.
+export const CHUNKS_DIRECTORY = 'chunks';
+
 export const Bundle = Class.extend().include({
     meta(){
         this.include(AbstractImportableRegistry);
@@ -29,6 +32,7 @@ export const Bundle = Class.extend().include({
 const flags = {
     window: ['client', 'window'],
     clientServiceWorker: ['client', 'serviceWorker'],
+    clientWorker: ['client', 'worker'],
     serviceWorker: ['server', 'serviceWorker']
 };
 

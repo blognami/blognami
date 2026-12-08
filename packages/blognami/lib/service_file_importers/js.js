@@ -14,14 +14,26 @@ ServiceFactory.FileImporter.register('js', {
 
                 const { filePath, relativeFilePathWithoutExtension } = this;
 
-                Bundle.addModule('clientServiceWorker', `
+                Bundle.addModule('clientWorker', `
                     import { ServiceFactory } from ${JSON.stringify(fileURLToPath(`${import.meta.url}/../../index.js`))};
                     ServiceFactory.register(${JSON.stringify(relativeFilePathWithoutExtension)}, {});
                 `);
 
                 const addToClient = ServiceFactory.for(relativeFilePathWithoutExtension)._addToClient;
 
-                if(addToClient) Bundle.addModule('clientServiceWorker', `
+                if(addToClient) Bundle.addModule('clientWorker', `
+                    import { ServiceFactory } from ${JSON.stringify(fileURLToPath(`${import.meta.url}/../../index.js`))};
+                    import { default as _default } from ${JSON.stringify(filePath)};
+                    ServiceFactory.register(${JSON.stringify(relativeFilePathWithoutExtension)}, {
+                        meta(){
+                            this.filePaths.push(${JSON.stringify(filePath)});
+                            this.include(_default);
+                        }
+                    });
+                `);
+
+                // The client service worker is the serviceWorker service alone.
+                if(relativeFilePathWithoutExtension == 'service_worker' && this.isExactMatch) Bundle.addModule('clientServiceWorker', `
                     import { ServiceFactory } from ${JSON.stringify(fileURLToPath(`${import.meta.url}/../../index.js`))};
                     import { default as _default } from ${JSON.stringify(filePath)};
                     ServiceFactory.register(${JSON.stringify(relativeFilePathWithoutExtension)}, {
@@ -49,7 +61,7 @@ ServiceFactory.FileImporter.register('js', {
 });
 
 if(Bundle) // blognami-if(server,service-worker): if(false) // kept out: import.meta.url is undefined in a Durable Object
-Bundle.addModule('clientServiceWorker', `
+Bundle.addModule('clientWorker', `
     import { ServiceFactory } from ${JSON.stringify(fileURLToPath(`${import.meta.url}/../../index.js`))};
     import { notAvailableOnClientServiceFactory } from ${JSON.stringify(fileURLToPath(import.meta.url))};
     ServiceFactory.include(notAvailableOnClientServiceFactory);

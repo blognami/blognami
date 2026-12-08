@@ -34,6 +34,7 @@ test('a file-backed view is registered in the serviceWorker bundle and in neithe
 
     assert.equal(modulesOf('window').some(naming), false);
     assert.equal(modulesOf('clientServiceWorker').some(naming), false);
+    assert.equal(modulesOf('clientWorker').some(naming), false);
 
     const view = View.for(VIEW_NAME);
     assert.equal(view.isFileBacked, true);

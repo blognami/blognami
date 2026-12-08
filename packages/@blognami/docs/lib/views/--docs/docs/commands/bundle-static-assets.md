@@ -48,8 +48,13 @@ build/static-assets/
         ├── window.js                    # /_blognami/_shell/window.js
         ├── window.js.map                # /_blognami/_shell/window.js.map
         ├── styles.css                   # /_blognami/_shell/styles.css
-        └── service_worker.js.map        # /_blognami/_shell/service_worker.js.map
+        ├── service_worker.js.map        # /_blognami/_shell/service_worker.js.map
+        ├── client_worker.js             # /_blognami/_shell/client_worker.js
+        ├── client_worker.js.map         # /_blognami/_shell/client_worker.js.map
+        └── chunks/                      # /_blognami/_shell/chunks/
 ```
+
+`chunks/` holds whatever chunks the client worker's build emits, each with its source map; an app with no lazily importing view has none.
 
 ## Production Images
 

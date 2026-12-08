@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -30,8 +30,16 @@ const SHELL_ASSETS = [
     ['_blognami/_shell/styles.css', 'text/css'],
     ['_blognami/_shell/window.js', 'text/javascript'],
     ['_blognami/_shell/window.js.map', 'application/json'],
-    ['_blognami/_shell/service_worker.js.map', 'application/json']
+    ['_blognami/_shell/service_worker.js.map', 'application/json'],
+    ['_blognami/_shell/client_worker.js', 'text/javascript'],
+    ['_blognami/_shell/client_worker.js.map', 'application/json']
 ];
+const CHUNKS_PATH = '_blognami/_shell/chunks';
+const MAP_SUFFIX = '.map';
+// The chunk the build emits for the module the fixture's `lazy_chunk` view imports.
+const FIXTURE_CHUNK_PATTERN = /^lazy_chunk_fixture-[A-Z0-9]+\.js$/;
+// Well formed, so the chunk route hands it over, and not a name the build emits.
+const MISSING_CHUNK_NAME = 'no_such_chunk-ABCDEFGH.js';
 const SERVICE_WORKER_PATH = 'service_worker.js';
 const SEEDED_POST_PATH = 'seeded-post';
 const SESSION_COOKIE_NAME = 'blognamiSession';
@@ -244,6 +252,21 @@ for(const [path, contentType] of SHELL_ASSETS){
 
 test('/service_worker.js answers the built file with no redirect', async () => {
     await shellAsset(SERVICE_WORKER_PATH, 'text/javascript');
+});
+
+test('each chunk of the client worker and its map answers the file the build wrote', async () => {
+    const fileNames = readdirSync(join(fixture, STATIC_ASSETS_PATH, CHUNKS_PATH));
+    assert.ok(fileNames.some(fileName => FIXTURE_CHUNK_PATTERN.test(fileName)), `${fileNames}`);
+    for(const fileName of fileNames){
+        await shellAsset(`${CHUNKS_PATH}/${fileName}`, fileName.endsWith(MAP_SUFFIX) ? 'application/json' : 'text/javascript');
+    }
+});
+
+test('a chunk name the build did not emit answers a 500 naming the file', async () => {
+    const response = await fetch(`${origin}/${CHUNKS_PATH}/${MISSING_CHUNK_NAME}`);
+    assert.equal(response.status, 500);
+    assert.match(await response.text(), new RegExp(MISSING_CHUNK_NAME));
+    assert.equal(response.headers.get(STATIC_ASSET_HEADER), null);
 });
 
 test('the home page still answers with the seeded post once the shell assets are served', async () => {

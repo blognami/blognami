@@ -11,6 +11,7 @@ export default {
             generateDir: this.generateDir.bind(this),
             generateFile: this.generateFile.bind(this),
             inProjectRootDir: this.inProjectRootDir.bind(this),
+            removeDir: this.removeDir.bind(this),
             writeFile: this.writeFile.bind(this)
         };
     },
@@ -93,6 +94,11 @@ export default {
         } else {
             await promisify(fs.writeFile)(name, data);
         }
+    },
+
+    // Removes the directory and everything in it; a missing directory is not an error.
+    async removeDir(dirPath){
+        await promisify(fs.rm)(dirPath, { recursive: true, force: true });
     },
 
     async inProjectRootDir(fn){

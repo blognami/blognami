@@ -150,6 +150,7 @@ export default {
             { tagName: 'link', rel: 'stylesheet', href: `/_blognami/_shell/styles.css?${urlSearchParams}` },
             { tagName: 'script', src: `/_blognami/_shell/window.js?${urlSearchParams}` },
             { tagName: 'meta', name: 'blognami-service-worker-url', content: `/service_worker.js?${urlSearchParams}` },
+            { tagName: 'meta', name: 'blognami-client-worker-url', content: `/_blognami/_shell/client_worker.js?${urlSearchParams}` },
         ];
 
         this.meta = [ ...this.defaultMeta, ...versionedMeta, ...meta ];

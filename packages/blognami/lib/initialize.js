@@ -3,7 +3,9 @@ import { Component } from './component.js';
 
 import { Workspace } from './workspace.js';
 
-if (typeof navigator != 'undefined' && "serviceWorker" in navigator) {
+// Window only: some browsers expose navigator.serviceWorker inside a dedicated worker,
+// and the client worker must not register or start anything itself.
+if (typeof navigator != 'undefined' && typeof document != 'undefined' && "serviceWorker" in navigator) {
     (async () => {
         try {
             // Escape hatch: when the page carries our reserved ?_disableServiceWorker
@@ -14,6 +16,49 @@ if (typeof navigator != 'undefined' && "serviceWorker" in navigator) {
 
             let scriptUrl = Component.instanceFor(document).head.find('meta[name="blognami-service-worker-url"]')?.params.content;
             if(!scriptUrl) return;
+
+            const clientWorkerUrl = Component.instanceFor(document).head.find('meta[name="blognami-client-worker-url"]')?.params.content;
+            if(clientWorkerUrl) {
+                // A client worker that fails to start must not stop registration: every
+                // request then falls through to the network and the server renders.
+                try {
+                    const clientWorker = new Worker(clientWorkerUrl, { type: 'module' });
+
+                    // new Worker does not throw when its script fails to load, so a port is sent
+                    // only once the client worker has said it started, and never after its error
+                    // event: a port to a client worker that never runs holds every request for
+                    // the client service worker's timeout.
+                    let clientWorkerReady = false;
+                    let clientWorkerFailed = false;
+
+                    // A port can be transferred once, so every send is a fresh channel.
+                    const sendClientWorkerPort = () => {
+                        if(!clientWorkerReady || clientWorkerFailed) return;
+                        const { controller } = navigator.serviceWorker;
+                        if(!controller) return;
+                        const { port1, port2 } = new MessageChannel();
+                        clientWorker.postMessage(null, [port1]);
+                        controller.postMessage(null, [port2]);
+                    };
+
+                    clientWorker.addEventListener('message', (event) => {
+                        if(event.data?.type != 'clientWorkerReady') return;
+                        clientWorkerReady = true;
+                        sendClientWorkerPort();
+                    });
+                    // A script that fails to load gives an error event with no message.
+                    clientWorker.addEventListener('error', (event) => {
+                        clientWorkerFailed = true;
+                        console.error(`Client worker failed to start with ${event.message ?? 'no error message'}`);
+                    });
+                    navigator.serviceWorker.addEventListener('controllerchange', sendClientWorkerPort);
+                    navigator.serviceWorker.addEventListener('message', (event) => {
+                        if(event.data?.type == 'resendClientWorkerPort') sendClientWorkerPort();
+                    });
+                } catch (error) {
+                    console.error(`Client worker failed to start with ${error}`);
+                }
+            }
 
             const registration = await navigator.serviceWorker.getRegistration(scriptUrl);
 
@@ -35,4 +80,5 @@ if (typeof navigator != 'undefined' && "serviceWorker" in navigator) {
     })();
 }
 
+// blognami-if(client,worker): Workspace.run(function() { return this.worker.start(); });
 // blognami-if(client,service-worker): Workspace.run(function() { return this.serviceWorker.start(); });

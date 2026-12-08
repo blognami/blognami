@@ -14,7 +14,8 @@ const staticAssetsPath = join(fixture, 'build/static-assets');
 // The fixture's one file-backed view, stored under its full view name.
 const FILE_BACKED_VIEW_NAME = '--beta/images/pixel.png';
 const HAND_PLACED_FILE = 'placed-by-hand.txt';
-const SHELL_ASSET_COUNT = 5;
+// The five fixed shell assets, the client worker entry and its map, and the fixture's two chunks with their maps.
+const SHELL_ASSET_COUNT = 11;
 const VIEWS_PATH = 'lib/views';
 // The CSS build warns on stderr once its browsers data is old, and a failed build is told by stderr.
 const BUNDLE_ENV = { ...process.env, BROWSERSLIST_IGNORE_OLD_DATA: 'true' };
