@@ -1,7 +1,7 @@
 {
   "type": "module",
   "name": "@blognami/markdown",
-  "version": "0.55.1",
+  "version": "0.56.0",
   "license": "MIT",
   "exports": {
     ".": "./lib/index.js"
@@ -11,8 +11,8 @@
     "test:unit": "cd lib && node --test"
   },
   "dependencies": {
-    "@blognami/utils": "^0.55.1",
-    "blognami": "^0.55.1",
+    "@blognami/utils": "^0.56.0",
+    "blognami": "^0.56.0",
     "highlight.js": "^11.12.0",
     "mermaid": "13.0.0-beta.5"
   }

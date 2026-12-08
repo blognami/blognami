@@ -1,7 +1,7 @@
 {
   "type": "module",
   "name": "@blognami/docs",
-  "version": "0.55.1",
+  "version": "0.56.0",
   "license": "MIT",
   "exports": {
     ".": "./lib/index.js"
@@ -13,8 +13,8 @@
     "test:unit": "cd lib && node --test"
   },
   "dependencies": {
-    "@blognami/main": "^0.55.1",
-    "@blognami/markdown": "^0.55.1",
-    "blognami": "^0.55.1"
+    "@blognami/main": "^0.56.0",
+    "@blognami/markdown": "^0.56.0",
+    "blognami": "^0.56.0"
   }
 }
