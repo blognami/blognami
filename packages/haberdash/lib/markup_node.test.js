@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { Worker } from 'node:worker_threads';
+import { readFileSync } from 'node:fs';
 
 import { MarkupNode, parseHtml, parseMarkdown, renderMarkdown } from './markup_node.js';
 
@@ -54,6 +55,54 @@ const render = async src => (await parseMarkdown(src).render()).toString();
     test(`normalises ${input}`, async () => {
         assert.equal(await roundTrip(input), expected);
     });
+});
+
+// ---------------------------------------------------------------------------
+// Self-closed elements inside an svg stay childless; outside one, `/>` is an
+// open tag as before.
+// ---------------------------------------------------------------------------
+const childTypes = node => node.children.map(child => child.type);
+
+[
+    ['<svg><path d="M0,0"/><text>a</text></svg>', 'path'],
+    ['<svg><g class="clusters"/><text>a</text></svg>', 'g'],
+    ['<svg><rect x="1"/><text>a</text></svg>', 'rect'],
+    ['<svg><polygon points="0,0 1,1"/><text>a</text></svg>', 'polygon'],
+    ['<svg><line x1="0"/><text>a</text></svg>', 'line'],
+    ['<svg><circle r="1"/><text>a</text></svg>', 'circle'],
+    ['<svg><path/><text>a</text></svg>', 'path'],
+    ['<svg><rect /><text>a</text></svg>', 'rect'],
+].forEach(([input, type]) => {
+    test(`keeps a self-closed ${type} childless in ${input}`, async () => {
+        const root = await MarkupNode.fromHtml(input);
+        assert.deepEqual(childTypes(root), ['svg']);
+        const svg = root.children[0];
+        assert.deepEqual(childTypes(svg), [type, 'text']);
+        assert.equal(svg.children[0].children.length, 0);
+    });
+});
+
+test('keeps a self-closed element childless when nested deeper in an svg', async () => {
+    const root = await MarkupNode.fromHtml('<svg><g><path d="M0,0"/><text>a</text></g></svg>');
+    const g = root.children[0].children[0];
+    assert.equal(g.type, 'g');
+    assert.deepEqual(childTypes(g), ['path', 'text']);
+    assert.equal(g.children[0].children.length, 0);
+});
+
+test('round-trips the mermaid v13 state fixture with each /> written as a close tag', async () => {
+    const fixture = readFileSync(new URL('./fixtures/mermaid_v13_state.svg', import.meta.url), 'utf8');
+    const expected = fixture.replace(/<([a-z][\w-]*)([^<>]*?)\/>/g, '<$1$2></$1>');
+    assert.equal(await roundTrip(fixture), expected);
+});
+
+test('a self-closed div outside an svg takes what follows as its children', async () => {
+    assert.equal(await roundTrip('<div/><p>x</p>'), '<div><p>x</p></div>');
+});
+
+test('a self-closed void element round-trips inside and outside an svg', async () => {
+    assert.equal(await roundTrip('<br/>'), '<br>');
+    assert.equal(await roundTrip('<svg><br/><path d="M0,0"/></svg>'), '<svg><br><path d="M0,0"></path></svg>');
 });
 
 // ---------------------------------------------------------------------------

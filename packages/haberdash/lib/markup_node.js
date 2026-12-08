@@ -393,6 +393,7 @@ export const MarkupNode = Class.extend('MarkupNode').include({
             } else if(parseInlineMarkdown && (matches = scanner.scan(/^<([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})>/))){
                 this.appendNode('markdown-link', {href: `mailto:${matches[1]}`}).appendNode('#text', {value: matches[1]});
             } else if(matches = scanner.scan(/^<([^>\s]+)/)){
+                let selfClosed = matches[1].endsWith('/');
                 const type = matches[1].toLowerCase().replace(/\/$/, '');
                 const attributes = {};
 
@@ -406,7 +407,7 @@ export const MarkupNode = Class.extend('MarkupNode').include({
                     } else if(matches = scanner.scan(/^\s*([\w-:]+)/)){
                         attributes[matches[1]] = null;
                     } else {
-                        scanner.scan(/^[^>]*>/);
+                        if((matches = scanner.scan(/^[^>]*>/)) && matches[0].endsWith('/>')) selfClosed = true;
                         break;
                     }
                 }
@@ -420,6 +421,8 @@ export const MarkupNode = Class.extend('MarkupNode').include({
 
                 if(SELF_CLOSING_TAGS.includes(type)){
                     // do nothing
+                } else if(selfClosed && (type == 'svg' || this.hasSvgAncestor())){
+                    // svg content is XML, where /> closes the element; HTML ignores /> on a non-void element and leaves it open
                 } else if(TEXT_ONLY_TAGS.includes(type) && (matches = scanner.scan(new RegExp(`^([\\s\\S]*?)<\\/${type}[^>]*>`)))){
                     child.appendNode('#text', {value: matches[1]});
                 } else if(TEXT_ONLY_TAGS.includes(type) && (matches = scanner.scan(/^([\s\S]+)/))){
@@ -673,6 +676,15 @@ export const MarkupNode = Class.extend('MarkupNode').include({
         let node = this;
         while(node){
             if(node.type == type && node.marker == marker) return true;
+            node = node.parent;
+        }
+        return false;
+    },
+
+    hasSvgAncestor(){
+        let node = this;
+        while(node){
+            if(node.type == 'svg') return true;
             node = node.parent;
         }
         return false;
