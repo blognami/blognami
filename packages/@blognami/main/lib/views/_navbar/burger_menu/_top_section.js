@@ -74,6 +74,7 @@ export default {
                 item.url = a.attributes.href;
                 item.target = '_top';
                 if(a.attributes['data-placeholder']) item.placeholder = a.attributes['data-placeholder'];
+                if(a.attributes.rel) item.rel = a.attributes.rel;
             } else {
                 item.label = li.children.map(c => c.type === '#text' ? c.attributes.value : '').join('').trim();
             }

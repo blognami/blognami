@@ -105,6 +105,7 @@ export default {
                 item.label = a.children.map(c => c.type === '#text' ? c.attributes.value : '').join('').trim();
                 item.url = a.attributes.href;
                 if(a.attributes['data-placeholder']) item.placeholder = a.attributes['data-placeholder'];
+                if(a.attributes.rel) item.rel = a.attributes.rel;
             } else {
                 item.label = li.children.map(c => c.type === '#text' ? c.attributes.value : '').join('').trim();
             }

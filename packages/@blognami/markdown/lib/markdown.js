@@ -20,10 +20,11 @@ export const Markdown = Class.extend().include({
     },
 
     initialize(value, options = {}){
-        const { mode = 'view', allowHtml = false } = options;
+        const { mode = 'view', allowHtml = false, externalLinkRel } = options;
         this.value = value;
         this.mode = mode;
         this.allowHtml = allowHtml;
+        this.externalLinkRel = externalLinkRel;
     },
 
     async render(){
@@ -72,6 +73,21 @@ export const Markdown = Class.extend().include({
             };
             paragraph.children = [];
         });
+
+        if(this.externalLinkRel){
+            const { rel, host } = this.externalLinkRel;
+            const base = new URL(`http://${host}`);
+            virtualNode.traverse(node => {
+                if(node.type != 'a' || !node.attributes.href) return;
+                try {
+                    const url = new URL(node.attributes.href, base);
+                    if(!['http:', 'https:'].includes(url.protocol)) return;
+                    if(url.host != base.host) node.attributes.rel = rel;
+                } catch(e){
+                    // an href that is not a URL is left as it is
+                }
+            });
+        }
 
         if(!this.allowHtml) virtualNode.sanitize();
 

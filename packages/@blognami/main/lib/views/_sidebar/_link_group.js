@@ -148,7 +148,7 @@ export default {
                         <li${hasChildren ? this.renderHtml` data-collapsed="false"` : ''}>
                             ${() => {
                                 if (url) {
-                                    const anchor = this.renderHtml`<a href="${url}" class="${this.cssClasses.link}"${link.placeholder ? this.renderHtml` data-placeholder="${link.placeholder}"` : ''}>
+                                    const anchor = this.renderHtml`<a href="${url}" class="${this.cssClasses.link}"${link.placeholder ? this.renderHtml` data-placeholder="${link.placeholder}"` : ''}${link.rel ? this.renderHtml` rel="${link.rel}"` : ''}>
                                         <span class="${this.cssClasses.linkLabel}" data-filter-label>${label}</span>
                                         ${badge ? this.renderHtml`<span class="${this.cssClasses.badge}">${badge}</span>` : ''}
                                     </a>`;
