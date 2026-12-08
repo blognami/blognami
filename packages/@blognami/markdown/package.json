@@ -13,6 +13,7 @@
   "dependencies": {
     "@blognami/utils": "^0.55.1",
     "blognami": "^0.55.1",
-    "highlight.js": "^11.12.0"
+    "highlight.js": "^11.12.0",
+    "mermaid": "13.0.0-beta.5"
   }
 }

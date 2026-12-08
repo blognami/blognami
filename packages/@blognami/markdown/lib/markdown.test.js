@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert';
 
-import { Markdown } from './markdown.js';
+import { Markdown, MERMAID_TYPES } from './markdown.js';
+import { MarkupNode } from './markup_node.js';
 import { highlightLanguages } from './highlight_languages.js';
+import { mermaidDiagrams } from './mermaid_diagrams.js';
 
 test('Markdown.render yields a slash-free, acronym-clean heading id', async () => {
     const html = `${await Markdown.render('## ...CMS/blogging platforms')}`;
@@ -232,4 +234,384 @@ test('highlight false leaves a heading id and an escaped raw HTML element as the
     const plain = `${await Markdown.render(markdown, { highlight: false })}`;
     assert.ok(highlighted.startsWith(`${rest}<pre><code class="language-js"><span class="hljs-keyword">`), highlighted);
     assert.strictEqual(plain, `${rest}<pre><code class="language-js">const a = 1;</code></pre>`);
+});
+
+// The five blocks under "### The blocks" in docs/tickets/closed/mermaid-diagrams--renderer-spike/findings.md.
+const mermaidBlocks = {
+    flowchart: `flowchart TD
+    A[Author writes a post] --> B{Is the post ready to publish?}
+    B -->|Yes| C[Publish the post to the blog]
+    B -->|No| D[Save the post as a draft]
+    C --> E[Send the post email to every subscriber who opted in to notifications]
+    D -->|Edit later| A
+    E -->|Delivered| F([Done])`,
+    sequence: `sequenceDiagram
+    participant R as Reader
+    participant B as Browser
+    participant W as Client worker
+    participant S as Server
+    R->>B: Opens the markdown editor
+    B->>W: Asks for a preview of the post
+    W->>W: Renders the markdown to HTML without leaving the device
+    W-->>B: Returns the preview
+    B->>S: Saves the post
+    S-->>B: Confirms the save
+    B-->>R: Shows the saved post`,
+    class: `classDiagram
+    class Blog {
+        +String title
+        +String description
+        +publish(post) Post
+    }
+    class Post {
+        +String title
+        +String body
+        +Date publishedAt
+        +renderBodyAsHtmlForTheReader() String
+    }
+    class Author {
+        +String name
+        +String email
+        +write(title, body) Post
+    }
+    class Comment {
+        +String body
+        +Date createdAt
+    }
+    Blog "1" --> "*" Post : contains
+    Author "1" --> "*" Post : writes
+    Post "1" --> "*" Comment : receives
+    Author <|-- Admin : is a kind of`,
+    state: `stateDiagram-v2
+    [*] --> Draft
+    Draft --> InReview : submit for review
+    InReview --> Draft : request changes from the author before publishing
+    InReview --> Published : approve
+    Published --> Archived : archive
+    Archived --> Draft : restore
+    Published --> [*]`,
+    er: `erDiagram
+    TENANT ||--o{ BLOG : owns
+    BLOG ||--o{ POST : contains
+    USER ||--o{ POST : writes
+    POST ||--o{ COMMENT : "receives comments from signed-in readers"
+    POST }o--o{ TAG : "is labelled with"
+    BLOG {
+        int id PK
+        string title
+        string subdomain
+    }
+    POST {
+        int id PK
+        int blog_id FK
+        string title
+        text body
+        datetime published_at
+    }
+    COMMENT {
+        int id PK
+        int post_id FK
+        text body
+    }`,
+};
+
+// The renderer's own string for a block, set up as the pass sets it up, with each self-closed
+// element written as an open and a close tag.
+const mermaidSvg = async (block, id = 'mermaid-1') => {
+    const { createMermaid } = await import('mermaid/slim');
+    const mermaid = createMermaid({ diagrams: mermaidDiagrams });
+    mermaid.initialize({ deterministic: true });
+    const { svg } = await mermaid.render(id, block);
+    return svg.replace(/<([a-zA-Z][^\s/>]*)([^<>]*?)\s*\/>/g, '<$1$2></$1>');
+};
+
+for(const [name, block] of Object.entries(mermaidBlocks)){
+    test(`a fenced mermaid ${name} block renders as the renderer's own svg in place of its pre`, async () => {
+        const html = `${await Markdown.render(`before\n\n${codeBlock('mermaid', block)}\n\nafter`)}`;
+        const svg = await mermaidSvg(block);
+        assert.ok(svg.startsWith('<svg'), svg);
+        assert.strictEqual(html, `<p>before</p>${svg}<p>after</p>`);
+        assert.ok(!html.includes('<pre') && !html.includes('<code'), html);
+    });
+}
+
+test('a fenced block naming Mermaid or MERMAID renders as an svg', async () => {
+    const svg = await mermaidSvg(mermaidBlocks.flowchart);
+    assert.strictEqual(`${await Markdown.render(codeBlock('Mermaid', mermaidBlocks.flowchart))}`, svg);
+    assert.strictEqual(`${await Markdown.render(codeBlock('MERMAID', mermaidBlocks.flowchart))}`, svg);
+});
+
+test('a mermaid block nested in a blockquote renders as an svg', async () => {
+    const block = 'flowchart TD\n    A --> B';
+    const html = `${await Markdown.render(`> ${fence}mermaid\n> ${block.replace(/\n/g, '\n> ')}\n> ${fence}`)}`;
+    assert.strictEqual(html, `<blockquote>${await mermaidSvg(block)}</blockquote>`);
+});
+
+test('a mermaid block nested in a list item renders as an svg', async () => {
+    const block = 'flowchart TD\n    A --> B';
+    const html = `${await Markdown.render(`- item\n\n  ${fence}mermaid\n  ${block.replace(/\n/g, '\n  ')}\n  ${fence}`)}`;
+    assert.strictEqual(html, `<ul><li><p>item</p>${await mermaidSvg(block)}</li></ul>`);
+});
+
+test('HTML and script in mermaid labels reach the page as escaped text', async () => {
+    const img = '<img src=x onerror=alert(1)>';
+    const script = '<script>alert(1)</script>';
+    const block = `flowchart TD\n    A["${img}"] -->|"${script}"| B["${script}"]\n    B -->|"${img}"| C[Done]`;
+    const html = `${await Markdown.render(codeBlock('mermaid', block), { allowHtml: false })}`;
+    assert.ok(html.startsWith('<svg') && html.endsWith('</svg>'), html);
+    const types = new Set();
+    const attributes = new Set();
+    const parsed = await MarkupNode.fromHtml(html);
+    parsed.traverse(node => {
+        if(node.type.startsWith('#')) return;
+        types.add(node.type);
+        Object.keys(node.attributes).forEach(name => attributes.add(name));
+    });
+    assert.deepStrictEqual([...types].filter(type => !MERMAID_TYPES.includes(type)), [], html);
+    assert.deepStrictEqual([...attributes].filter(name => name.toLowerCase().startsWith('on')), [], html);
+    assert.ok(!/<img|<script/i.test(html), html);
+    assert.ok(parsed.text.includes(img) && parsed.text.includes(script), html);
+});
+
+// A mermaid block's HTML as it rendered before the pass: the same block under a language with no highlighter.
+const plainMermaid = async block =>
+    `${await Markdown.render(codeBlock('nosuchlanguage', block))}`.replace('language-nosuchlanguage', 'language-mermaid');
+
+for(const [name, block] of Object.entries({
+    'with bad syntax': 'flowchart TD\n    A[unclosed --> B',
+    'of a type outside the five (pie)': 'pie title Pets\n    "Dogs" : 386\n    "Cats" : 85',
+})){
+    test(`a mermaid block ${name} gives today's HTML while the paragraphs and a valid block beside it render`, async () => {
+        const valid = mermaidBlocks.flowchart;
+        const html = `${await Markdown.render(`before\n\n${codeBlock('mermaid', block)}\n\nbetween\n\n${codeBlock('mermaid', valid)}\n\nafter`)}`;
+        const plain = await plainMermaid(block);
+        assert.ok(plain.startsWith('<pre><code class="language-mermaid">'), plain);
+        assert.strictEqual(html, `<p>before</p>${plain}<p>between</p>${await mermaidSvg(valid)}<p>after</p>`);
+    });
+}
+
+test('a mermaid block whose type fails to load gives today\'s HTML, and renders once the load works again', async () => {
+    const flowchart = mermaidBlocks.flowchart;
+    const sequence = mermaidBlocks.sequence;
+    const markdown = `before\n\n${codeBlock('mermaid', flowchart)}\n\n${codeBlock('mermaid', sequence)}\n\nafter`;
+
+    const loadFlowchart = mermaidDiagrams.flowchart;
+    mermaidDiagrams.flowchart = () => Promise.reject(new Error('load failed'));
+    try {
+        const html = `${await Markdown.render(markdown)}`;
+        assert.strictEqual(html, `<p>before</p>${await plainMermaid(flowchart)}${await mermaidSvg(sequence)}<p>after</p>`);
+    } finally {
+        mermaidDiagrams.flowchart = loadFlowchart;
+    }
+
+    const html = `${await Markdown.render(markdown)}`;
+    assert.strictEqual(html, `<p>before</p>${await mermaidSvg(flowchart)}${await mermaidSvg(sequence)}<p>after</p>`);
+});
+
+test('markdown with no mermaid block renders as it did before the mermaid pass', async () => {
+    const html = `${await Markdown.render(`# Title\n\nA paragraph.\n\n${codeBlock('js', 'const a = 1;')}\n\n${codeBlock('', 'flowchart TD\n    A --> B')}`)}`;
+    assert.strictEqual(html, '<h1 id="heading-title">Title</h1><p>A paragraph.</p><pre><code class="language-js"><span class="hljs-keyword">const</span> a = <span class="hljs-number">1</span>;</code></pre><pre><code>flowchart TD\n    A --&gt; B</code></pre>');
+});
+
+for(const mode of ['view', 'edit']){
+    test(`with mermaid false in mode ${mode} a mermaid block gives today's HTML`, async () => {
+        const block = mermaidBlocks.flowchart;
+        const html = `${await Markdown.render(codeBlock('mermaid', block), { mode, mermaid: false })}`;
+        assert.strictEqual(html, await plainMermaid(block));
+        assert.ok(!html.includes('svg') && !html.includes('mermaid-error'), html);
+    });
+
+    test(`with mermaid false in mode ${mode} a mermaid block nested in a blockquote gives today's HTML`, async () => {
+        const block = 'flowchart TD\n    A --> B';
+        const html = `${await Markdown.render(`> ${fence}mermaid\n> ${block.replace(/\n/g, '\n> ')}\n> ${fence}`, { mode, mermaid: false })}`;
+        assert.strictEqual(html, `<blockquote>${await plainMermaid(block)}</blockquote>`);
+        assert.ok(!html.includes('svg') && !html.includes('mermaid-error'), html);
+    });
+
+    test(`with mermaid false in mode ${mode} two mermaid blocks give today's HTML`, async () => {
+        const { flowchart, sequence } = mermaidBlocks;
+        const html = `${await Markdown.render(`${codeBlock('mermaid', flowchart)}\n\n${codeBlock('mermaid', sequence)}`, { mode, mermaid: false })}`;
+        assert.strictEqual(html, `${await plainMermaid(flowchart)}${await plainMermaid(sequence)}`);
+        assert.ok(!html.includes('svg') && !html.includes('mermaid-error'), html);
+    });
+}
+
+test('with mermaid false the loader of a block\'s diagram type is not called', async () => {
+    let called = false;
+    const loadFlowchart = mermaidDiagrams.flowchart;
+    mermaidDiagrams.flowchart = () => {
+        called = true;
+        return loadFlowchart();
+    };
+    try {
+        await Markdown.render(codeBlock('mermaid', mermaidBlocks.flowchart), { mermaid: false });
+        assert.strictEqual(called, false);
+    } finally {
+        mermaidDiagrams.flowchart = loadFlowchart;
+    }
+});
+
+test('without the mermaid option and with mermaid true a mermaid block renders as an svg', async () => {
+    const block = mermaidBlocks.flowchart;
+    const svg = await mermaidSvg(block);
+    assert.strictEqual(`${await Markdown.render(codeBlock('mermaid', block))}`, svg);
+    assert.strictEqual(`${await Markdown.render(codeBlock('mermaid', block), { mermaid: true })}`, svg);
+});
+
+test('with mermaid false a js block is still highlighted', async () => {
+    const markdown = codeBlock('js', 'const a = 1;');
+    const html = `${await Markdown.render(markdown, { mermaid: false })}`;
+    assert.ok(html.includes('<span class="hljs-keyword">const</span>'), html);
+    assert.strictEqual(html, `${await Markdown.render(markdown)}`);
+});
+
+const escapeText = text => text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+
+// The error element the preview shows under a block, holding the renderer's own message for it.
+const mermaidErrorHtml = async block => {
+    const { createMermaid } = await import('mermaid/slim');
+    const mermaid = createMermaid({ diagrams: mermaidDiagrams });
+    mermaid.initialize({ deterministic: true });
+    try {
+        await mermaid.render('mermaid-1', block);
+    } catch(e){
+        return `<div class="mermaid-error">${escapeText(e.message)}</div>`;
+    }
+    throw new Error('the block rendered');
+};
+
+const badMermaidBlocks = {
+    'with bad syntax': 'flowchart TD\n    A[unclosed --> B',
+    'of a type outside the five (pie)': 'pie title Pets\n    "Dogs" : 386\n    "Cats" : 85',
+};
+
+for(const [name, block] of Object.entries(badMermaidBlocks)){
+    test(`in mode edit a mermaid block ${name} is followed by its error's message while a valid block beside it renders`, async () => {
+        const valid = mermaidBlocks.flowchart;
+        const html = `${await Markdown.render(`before\n\n${codeBlock('mermaid', block)}\n\nbetween\n\n${codeBlock('mermaid', valid)}\n\nafter`, { mode: 'edit' })}`;
+        const error = await mermaidErrorHtml(block);
+        assert.ok(error.length > '<div class="mermaid-error"></div>'.length, error);
+        assert.strictEqual(html, `<p>before</p>${await plainMermaid(block)}${error}<p>between</p>${await mermaidSvg(valid)}<p>after</p>`);
+        assert.strictEqual(html.split('mermaid-error').length, 2, html);
+    });
+
+    test(`in mode view a mermaid block ${name} shows no error`, async () => {
+        const html = `${await Markdown.render(`before\n\n${codeBlock('mermaid', block)}\n\nafter`, { mode: 'view' })}`;
+        assert.strictEqual(html, `<p>before</p>${await plainMermaid(block)}<p>after</p>`);
+        assert.ok(!html.includes('mermaid-error'), html);
+    });
+}
+
+const rejectFlowchartWithHtml = async callback => {
+    const loadFlowchart = mermaidDiagrams.flowchart;
+    mermaidDiagrams.flowchart = () => Promise.reject(new Error('<img src=x onerror=alert(1)>'));
+    try {
+        await callback();
+    } finally {
+        mermaidDiagrams.flowchart = loadFlowchart;
+    }
+};
+
+for(const allowHtml of [false, true]){
+    test(`in mode edit with allowHtml ${allowHtml} a loader's error message holding HTML is shown escaped`, () => rejectFlowchartWithHtml(async () => {
+        const block = mermaidBlocks.flowchart;
+        const html = `${await Markdown.render(codeBlock('mermaid', block), { mode: 'edit', allowHtml })}`;
+        assert.strictEqual(html, `${await plainMermaid(block)}<div class="mermaid-error">&lt;img src=x onerror=alert(1)&gt;</div>`);
+        assert.ok(!html.includes('<img'), html);
+    }));
+}
+
+test('in mode view a block whose loader rejects shows no error', () => rejectFlowchartWithHtml(async () => {
+    const block = mermaidBlocks.flowchart;
+    const html = `${await Markdown.render(codeBlock('mermaid', block), { mode: 'view' })}`;
+    assert.strictEqual(html, await plainMermaid(block));
+    assert.ok(!html.includes('mermaid-error'), html);
+}));
+
+test('in mode edit markdown whose mermaid blocks all render holds no error', async () => {
+    const { flowchart, sequence } = mermaidBlocks;
+    const html = `${await Markdown.render(`before\n\n${codeBlock('mermaid', flowchart)}\n\n${codeBlock('mermaid', sequence)}\n\nafter`, { mode: 'edit' })}`;
+    assert.strictEqual(html, `<p>before</p>${await mermaidSvg(flowchart)}${await mermaidSvg(sequence, 'mermaid-2')}<p>after</p>`);
+    assert.ok(!html.includes('mermaid-error'), html);
+});
+
+// A flowchart whose node A is clicked to url, rest following the quoted url on the click line.
+const clickBlock = (url, rest = '') => `flowchart TD\n    A --> B\n    click A "${url}"${rest}`;
+
+test('a mermaid click line to an https url with a tooltip renders as a link holding its title', async () => {
+    const block = clickBlock('https://other.example.test/x', ' "Tip"');
+    const html = `${await Markdown.render(codeBlock('mermaid', block))}`;
+    assert.ok(html.includes('<title>Tip</title>'), html);
+    assert.ok(html.includes('<a href="https://other.example.test/x">'), html);
+    assert.strictEqual(html, await mermaidSvg(block));
+});
+
+for(const url of ['http://other.example.test/x', 'mailto:someone@other.example.test', '/posts/x', 'posts/x', '#heading-x']){
+    test(`a mermaid click line to ${url} renders as a link`, async () => {
+        const block = clickBlock(url);
+        const html = `${await Markdown.render(codeBlock('mermaid', block))}`;
+        assert.ok(html.includes(`<a href="${url}">`), html);
+        assert.strictEqual(html, await mermaidSvg(block));
+    });
+}
+
+test('a class diagram click href line renders as a link opening in a new tab', async () => {
+    const block = 'classDiagram\n    class Foo\n    click Foo href "https://other.example.test/x" "tip"';
+    const html = `${await Markdown.render(codeBlock('mermaid', block))}`;
+    assert.ok(html.includes('<a href="https://other.example.test/x" target="_blank" rel="noopener noreferrer">'), html);
+    assert.strictEqual(html, await mermaidSvg(block));
+});
+
+for(const url of ['javascript:alert(1)', 'JavaScript:alert(1)', 'data:text/html,x', 'ftp://other.example.test/x']){
+    for(const allowHtml of [false, true]){
+        test(`with allowHtml ${allowHtml} a mermaid click line to ${url} gives no link`, async () => {
+            const html = `${await Markdown.render(codeBlock('mermaid', clickBlock(url)), { allowHtml })}`;
+            assert.ok(html.startsWith('<svg') && html.endsWith('</svg>'), html);
+            assert.ok(!html.includes('<a'), html);
+            assert.ok(!html.includes(url), html);
+        });
+    }
+}
+
+const classClickBlock = 'classDiagram\n    class Foo\n    click Foo href "https://other.example.test/x" "tip"';
+const diagramLinks = html => html.match(/<a [^>]*>/g) || [];
+
+for(const url of ['https://other.example.test/x', 'http://other.example.test/x']){
+    test(`externalLinkRel sets rel on a mermaid diagram link to ${url}`, async () => {
+        const html = `${await Markdown.render(codeBlock('mermaid', clickBlock(url)), { externalLinkRel })}`;
+        assert.deepStrictEqual(diagramLinks(html), [`<a href="${url}" rel="nofollow ugc">`]);
+    });
+}
+
+test('externalLinkRel replaces the rel of a class diagram link to another host', async () => {
+    const html = `${await Markdown.render(codeBlock('mermaid', classClickBlock), { externalLinkRel })}`;
+    assert.deepStrictEqual(diagramLinks(html), ['<a href="https://other.example.test/x" target="_blank" rel="nofollow ugc">']);
+});
+
+for(const url of ['/posts/x', '#heading-x', 'http://blog.example.test/x', 'mailto:someone@other.example.test']){
+    test(`externalLinkRel leaves a mermaid diagram link to ${url} without a rel`, async () => {
+        const html = `${await Markdown.render(codeBlock('mermaid', clickBlock(url)), { externalLinkRel })}`;
+        assert.deepStrictEqual(diagramLinks(html), [`<a href="${url}">`]);
+    });
+}
+
+test('Markdown.render without externalLinkRel adds no rel to a mermaid diagram link to another host', async () => {
+    const html = `${await Markdown.render(codeBlock('mermaid', clickBlock('https://other.example.test/x')))}`;
+    assert.deepStrictEqual(diagramLinks(html), ['<a href="https://other.example.test/x">']);
+});
+
+test('Markdown.render without externalLinkRel keeps the rel of a class diagram link', async () => {
+    const html = `${await Markdown.render(codeBlock('mermaid', classClickBlock))}`;
+    assert.deepStrictEqual(diagramLinks(html), ['<a href="https://other.example.test/x" target="_blank" rel="noopener noreferrer">']);
+});
+
+test('externalLinkRel sets rel only on the external link of a mermaid diagram with two clicked nodes', async () => {
+    const block = `${clickBlock('https://other.example.test/x')}\n    click B "/posts/x"`;
+    const html = `${await Markdown.render(codeBlock('mermaid', block), { externalLinkRel })}`;
+    assert.deepStrictEqual(diagramLinks(html), ['<a href="https://other.example.test/x" rel="nofollow ugc">', '<a href="/posts/x">']);
 });

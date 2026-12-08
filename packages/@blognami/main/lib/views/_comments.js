@@ -246,7 +246,7 @@ export default {
                                     `;
                                 }
                                 return this.renderView('_content', {
-                                    body: this.renderMarkdown(comment.body)
+                                    body: this.renderMarkdown(comment.body, { mermaid: false })
                                 })
                             }}
                         </div>

@@ -27,7 +27,7 @@ export default {
                     </div>
 
                     <div style="margin-bottom: 30px;">
-                        ${this.renderMarkdown(post.body, { highlight: false })}
+                        ${this.renderMarkdown(post.body, { highlight: false, mermaid: false })}
                     </div>
 
                     <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #eee; font-size: 14px; color: #666;">

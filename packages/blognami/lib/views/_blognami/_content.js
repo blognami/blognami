@@ -2,6 +2,7 @@
 export const styles = ({ colors, fonts, breakpointFor, remify }) =>`
     .root {
         margin-top: ${remify(32)};
+        --mermaid-fontFamily: arial, sans-serif;
     }
 
     .root img {
@@ -210,6 +211,23 @@ export const styles = ({ colors, fonts, breakpointFor, remify }) =>`
 
     .root pre code [class~="hljs-strong"] {
         font-weight: bold;
+    }
+
+    .root svg[class~="mermaid"] {
+        display: block;
+        margin-left: auto;
+        margin-right: auto;
+    }
+
+    .root [class~="mermaid-error"] {
+        white-space: pre-wrap;
+        font-family: 'SF Mono', Monaco, Inconsolata, 'Roboto Mono', Consolas, 'Courier New', monospace;
+        font-size: ${remify(14)};
+        color: ${colors.red[800]};
+        background-color: ${colors.red[50]};
+        border-left: ${remify(4)} solid ${colors.red[500]};
+        padding: ${remify(24)};
+        border-radius: ${remify(8)};
     }
 
     .root :not(pre) > code {

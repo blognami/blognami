@@ -88,6 +88,85 @@ const SEEDED_POST_TITLE = 'Seeded post title';
 const JOB_ERROR_MESSAGE = 'The fixture job threw.';
 const KEY_VALUE_KEY = 'proof';
 const KEY_VALUE = { kept: true };
+// The five blocks under "### The blocks" in docs/tickets/closed/mermaid-diagrams--renderer-spike/findings.md,
+// each keyed by the `mermaid-{key}` class its svg's root carries.
+const MERMAID_BLOCKS = {
+    flowchart: `flowchart TD
+    A[Author writes a post] --> B{Is the post ready to publish?}
+    B -->|Yes| C[Publish the post to the blog]
+    B -->|No| D[Save the post as a draft]
+    C --> E[Send the post email to every subscriber who opted in to notifications]
+    D -->|Edit later| A
+    E -->|Delivered| F([Done])`,
+    sequence: `sequenceDiagram
+    participant R as Reader
+    participant B as Browser
+    participant W as Client worker
+    participant S as Server
+    R->>B: Opens the markdown editor
+    B->>W: Asks for a preview of the post
+    W->>W: Renders the markdown to HTML without leaving the device
+    W-->>B: Returns the preview
+    B->>S: Saves the post
+    S-->>B: Confirms the save
+    B-->>R: Shows the saved post`,
+    class: `classDiagram
+    class Blog {
+        +String title
+        +String description
+        +publish(post) Post
+    }
+    class Post {
+        +String title
+        +String body
+        +Date publishedAt
+        +renderBodyAsHtmlForTheReader() String
+    }
+    class Author {
+        +String name
+        +String email
+        +write(title, body) Post
+    }
+    class Comment {
+        +String body
+        +Date createdAt
+    }
+    Blog "1" --> "*" Post : contains
+    Author "1" --> "*" Post : writes
+    Post "1" --> "*" Comment : receives
+    Author <|-- Admin : is a kind of`,
+    state: `stateDiagram-v2
+    [*] --> Draft
+    Draft --> InReview : submit for review
+    InReview --> Draft : request changes from the author before publishing
+    InReview --> Published : approve
+    Published --> Archived : archive
+    Archived --> Draft : restore
+    Published --> [*]`,
+    er: `erDiagram
+    TENANT ||--o{ BLOG : owns
+    BLOG ||--o{ POST : contains
+    USER ||--o{ POST : writes
+    POST ||--o{ COMMENT : "receives comments from signed-in readers"
+    POST }o--o{ TAG : "is labelled with"
+    BLOG {
+        int id PK
+        string title
+        string subdomain
+    }
+    POST {
+        int id PK
+        int blog_id FK
+        string title
+        text body
+        datetime published_at
+    }
+    COMMENT {
+        int id PK
+        int post_id FK
+        text body
+    }`
+};
 // The CSS build warns on stderr once its browsers data is old, and a failed build is told by stderr.
 const BUNDLE_ENV = { ...process.env, BROWSERSLIST_IGNORE_OLD_DATA: 'true' };
 
@@ -222,6 +301,20 @@ test('the seeded post\'s path answers its title and body', async () => {
     assert.match(body, /Seeded post title/);
     assert.match(body, /Seeded post body\./);
 });
+
+for(const [type, block] of Object.entries(MERMAID_BLOCKS)){
+    test(`a fenced mermaid ${type} block renders as an inline svg in place of its pre under wrangler dev`, async () => {
+        const value = `before ${type}\n\n\`\`\`mermaid\n${block}\n\`\`\`\n\nafter ${type}`;
+        const body = await html(await fetch(`${origin}/rendered_markdown`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ value })
+        }));
+        assert.match(body, new RegExp(`<p>before ${type}</p>[\\s\\S]*<svg[^>]*\\sclass="(?:[^"]*\\s)?mermaid-${type}(?:\\s[^"]*)?"[\\s\\S]*<p>after ${type}</p>`), body);
+        assert.equal(body.split('<svg').length - 1, 1, body);
+        assert.doesNotMatch(body, /<pre/, body);
+    });
+}
 
 test('a path no view or post answers gets the engine\'s 404', async () => {
     const response = await fetch(`${origin}/no-such-path`);
