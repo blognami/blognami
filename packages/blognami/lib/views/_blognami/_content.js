@@ -145,6 +145,73 @@ export const styles = ({ colors, fonts, breakpointFor, remify }) =>`
         font-size: inherit;
     }
 
+    .root pre code [class~="hljs-comment"],
+    .root pre code [class~="hljs-quote"] {
+        color: ${colors.gray[400]};
+    }
+
+    .root pre code [class~="hljs-keyword"],
+    .root pre code [class~="hljs-selector-tag"],
+    .root pre code [class~="hljs-template-tag"],
+    .root pre code [class~="hljs-doctag"] {
+        color: ${colors.purple[300]};
+    }
+
+    .root pre code [class~="hljs-string"],
+    .root pre code [class~="hljs-regexp"],
+    .root pre code [class~="hljs-char"],
+    .root pre code [class~="hljs-addition"] {
+        color: ${colors.green[300]};
+    }
+
+    .root pre code [class~="hljs-number"],
+    .root pre code [class~="hljs-literal"],
+    .root pre code [class~="hljs-symbol"],
+    .root pre code [class~="hljs-bullet"] {
+        color: ${colors.orange[300]};
+    }
+
+    .root pre code [class~="hljs-title"],
+    .root pre code [class~="hljs-section"] {
+        color: ${colors.blue[300]};
+    }
+
+    .root pre code [class~="hljs-built_in"],
+    .root pre code [class~="hljs-type"],
+    .root pre code [class~="hljs-class"] {
+        color: ${colors.amber[300]};
+    }
+
+    .root pre code [class~="hljs-attr"],
+    .root pre code [class~="hljs-attribute"],
+    .root pre code [class~="hljs-property"],
+    .root pre code [class~="hljs-variable"],
+    .root pre code [class~="hljs-template-variable"],
+    .root pre code [class~="hljs-selector-id"],
+    .root pre code [class~="hljs-selector-class"],
+    .root pre code [class~="hljs-selector-attr"],
+    .root pre code [class~="hljs-selector-pseudo"] {
+        color: ${colors.sky[300]};
+    }
+
+    .root pre code [class~="hljs-name"],
+    .root pre code [class~="hljs-deletion"] {
+        color: ${colors.red[300]};
+    }
+
+    .root pre code [class~="hljs-meta"],
+    .root pre code [class~="hljs-link"] {
+        color: ${colors.teal[300]};
+    }
+
+    .root pre code [class~="hljs-emphasis"] {
+        font-style: italic;
+    }
+
+    .root pre code [class~="hljs-strong"] {
+        font-weight: bold;
+    }
+
     .root :not(pre) > code {
         padding: ${remify(4)};
         color: ${colors.semantic.accent};
